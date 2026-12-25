@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Maternal Check (offline trial)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@stlite/browser@1.14.0/build/stlite.css">
+</head>
+<body>
+<div style="font:700 13px sans-serif;text-align:center;padding:6px;background:#3A2A27;color:#fff">
+  TRIAL VERSION: testing offline use. Screening only, not a diagnosis.</div>
+<div id="status" style="font:600 14px sans-serif;text-align:center;padding:8px;background:#FBE0E3;color:#3A2A27">
+  Saving the app on this phone (about 80 MB). Keep the internet on and this page open until it says Ready.</div>
+<div id="root"></div>
+<script type="module">
+import { STLITE, saveForOffline, appFiles, ask } from './start.js';
+
+const status = document.getElementById('status');
+const report = (error) => { status.textContent = 'Problem: ' + (error?.message || error); };
+addEventListener('error', (event) => report(event.message));
+addEventListener('unhandledrejection', (event) => report(event.reason));
+let why = '';
+// Already saved on an earlier visit: don't ask for internet again while it starts.
+if (navigator.serviceWorker?.controller) status.textContent = 'Starting the saved app…';
+const offline = await saveForOffline().catch((error) => { why = ' (' + error.message + ')'; return false; });
+if (offline) window.offlineTest = ask;          // used when testing: offlineTest('cut')
+else status.textContent = 'This phone could not save the app for offline use' + why + '. It needs internet for now.';
+const { files, config } = await appFiles();
+const { mount } = await import(`${STLITE}/stlite.js`);
+mount({
+  entrypoint: 'app.py',
+  files,
+  requirements: ['opencv-python', 'numpy', 'pillow'],
+  streamlitConfig: config,
+}, document.getElementById('root'));
+// Python and OpenCV are downloaded by now once the first screen has its buttons.
+const ready = setInterval(() => {
+  if (!offline || !document.querySelector('#root button')) return;
+  status.textContent = 'Ready: this app now works without internet.';
+  clearInterval(ready);
+}, 500);
+</script>
+</body>
+</html>

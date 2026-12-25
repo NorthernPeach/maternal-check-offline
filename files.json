@@ -1,0 +1,25 @@
+{
+ "files": [
+  "app.py",
+  "poster.py",
+  "stripreader/__init__.py",
+  "stripreader/config.py",
+  "stripreader/color.py",
+  "stripreader/pipeline.py",
+  "stripreader/render.py",
+  "stripreader/anaemia.py",
+  "stripreader/questions.py",
+  "stripreader/text.py",
+  "config/card_layout.json",
+  "config/strip_chart.json"
+ ],
+ "config": {
+  "theme.base": "light",
+  "theme.primaryColor": "#B8324C",
+  "theme.backgroundColor": "#FFF6EC",
+  "theme.secondaryBackgroundColor": "#FBE0E3",
+  "theme.textColor": "#3A2A27",
+  "client.toolbarMode": "minimal",
+  "browser.gatherUsageStats": false
+ }
+}
