@@ -7,7 +7,10 @@ export async function saveForOffline() {
   const failed = new Promise((_, reject) => {
     const worker = registration.installing;
     worker?.addEventListener('statechange', () => {
-      if (worker.state === 'redundant') reject(new Error('saving the files did not finish'));
+      if (worker.state !== 'redundant') return;
+      caches.open('maternal-check-offline-flags').then((flags) => flags.match('/failed'))
+        .then((note) => (note ? note.text() : ''))
+        .then((what) => reject(new Error('saving the files did not finish ' + what)));
     });
   });
   await Promise.race([navigator.serviceWorker.ready, failed]);

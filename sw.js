@@ -12,11 +12,23 @@ self.addEventListener('install', (event) => event.waitUntil((async () => {
   const { urls } = await (await fetch('./precache.json', { cache: 'no-store' })).json();
   const cache = await caches.open(CACHE);
   const save = async (url) => {
-    const index = url.startsWith('https://pypi.org/simple/');
-    const own = url.startsWith('./') ? { cache: 'no-cache' } : {};
-    const response = await fetch(url, index ? { headers: { Accept: 'application/vnd.pypi.simple.v1+json' } } : own);
-    if (!response.ok) throw new Error(`could not save ${url}`);
-    await cache.put(url, response);
+    const options = url.startsWith('https://pypi.org/simple/')
+      ? { headers: { Accept: 'application/vnd.pypi.simple.v1+json' } }
+      : url.startsWith('./') ? { cache: 'no-cache' } : {};
+    for (let attempt = 1; ; attempt++) {   // one dropped download must not spoil the lot
+      try {
+        const response = await fetch(url, options);
+        if (!response.ok) throw new Error(`status ${response.status}`);
+        await cache.put(url, response);
+        return;
+      } catch (error) {
+        if (attempt === 3) {
+          await (await caches.open(FLAGS)).put('/failed', new Response(`${url} (${error.message})`));
+          throw error;
+        }
+        await new Promise((done) => setTimeout(done, 1500 * attempt));
+      }
+    }
   };
   for (let i = 0; i < urls.length; i += 12) await Promise.all(urls.slice(i, i + 12).map(save));
   await self.skipWaiting();
