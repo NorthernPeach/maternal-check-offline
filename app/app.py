@@ -8,8 +8,8 @@ import cv2
 import streamlit as st
 
 import poster
-from stripreader import anaemia, config, pipeline, questions, text
-from stripreader.render import (EYE_POINT, LIGHTS, NAIL_POINT, NAIL_TISSUES, TISSUES, simulate_eye,
+from stripreader import anaemia, config, pipeline, questions, sheet, text
+from stripreader.render import (EYE_POINT, LIGHTS, SCLERA_POINT, nail_point, simulate_eye,
                                 simulate_nail, simulate_photo, to_jpeg)
 
 APP_NAME = "Maternal Check"  # change when the team picks a name
@@ -92,129 +92,160 @@ state = st.session_state
 state.setdefault("page", "home")
 state.setdefault("answers", {})
 state.setdefault("lang", "en")
+state.setdefault("found", {})   # what each check found, by step
+state.setdefault("taps", {})    # tapped spots, by photo
+
+STEPS = ["questions", "urine", "eyelid", "nail", "result"]
+NEXT_LABEL = {"questions": "next_urine", "urine": "next_eyelid", "eyelid": "next_nail",
+              "nail": "next_result"}
+KEY_PADS = ["uro", "pro", "blo", "glu"]           # shown first, as the card prints them
+EYELID_TONE = {"normal": "normal", "pale": "lab", "very_pale": "urgent"}
 
 
 def T(key, **fields):
     return text.tr(state.lang, key, **fields)
 
 
+def labels(pattern):
+    """A format_func in the current language that also works outside a page run (tests)."""
+    lang = state.lang
+    return lambda name: text.tr(lang, pattern.format(name))
+
+
 def go(page):
     state.page = page
 
 
-def start(check):
-    state.check = check
+def clear_check():
+    for key in ("urine_photo", "eyelid_photo", "nail_photo", "summary"):
+        state.pop(key, None)
+    state.answers = {}
+    state.found = {}
+    state.taps = {}
+
+
+def start():
+    clear_check()
     state.page = "questions"
 
 
 def new_person():
-    for key in ("strip_photo", "eyelid_photo", "nail_photo", "check", "summary"):
-        state.pop(key, None)
-    state.answers = {}
+    clear_check()
     state.page = "home"
+
+
+def skip(step):
+    state.found.pop(step, None)
+    if step == "eyelid":
+        state.found.pop("sclera", None)
+    state.pop(f"{step}_photo", None)
+    state.page = STEPS[STEPS.index(step) + 1]
 
 
 def set_language():
     state.lang = state.lang_choice
 
 
-def save_answer(key):
-    state.answers[key] = state[f"q_{key}"]
-
-
-def save_bp(key):
-    state.answers[key] = state[f"input_{key}"]
+def save(key, widget):
+    state.answers[key] = state[widget]
 
 
 def question(key, label):
-    # Seed the switch through its state, never through value=: in the browser a
-    # changing value= makes Streamlit reset the switch to off.
+    # value= is seeded from the saved answer and never changes while shown:
+    # in the browser a changing value= makes Streamlit reset the switch to off.
     st.toggle(label, value=state.answers.get(key, False), key=f"q_{key}",
-              on_change=save_answer, args=(key,))
+              on_change=save, args=(key, f"q_{key}"))
 
 
-def use_upload(check, key):
+def use_upload(step, key):
     upload = state.get(key)
     if upload is not None:
-        state[f"{check}_photo"] = upload.getvalue()
-        state[f"{check}_simulated"] = False
+        state[f"{step}_photo"] = upload.getvalue()
+        state[f"{step}_simulated"] = False
 
 
-def use_camera(check, key):
+def use_camera(step, key):
     sent = state[key].photo
     if sent:
         # 'unreadable' has no comma: it becomes empty bytes and is refused below.
-        state[f"{check}_photo"] = base64.b64decode(sent.partition(",")[2]) or b"unreadable"
-        state[f"{check}_simulated"] = False
+        state[f"{step}_photo"] = base64.b64decode(sent.partition(",")[2]) or b"unreadable"
+        state[f"{step}_simulated"] = False
 
 
-def use_simulation(check, draw):
-    state[f"{check}_photo"] = to_jpeg(draw())
-    state[f"{check}_simulated"] = True
+def use_simulation(step, draw):
+    state[f"{step}_photo"] = to_jpeg(draw())
+    state[f"{step}_simulated"] = True
 
 
-def uploaders(check):
-    camera = f"{check}_camera"
-    CAMERA_BUTTONS[state.lang](key=camera, on_photo_change=lambda: use_camera(check, camera))
-    gallery = f"{check}_gallery"
+def uploaders(step):
+    camera = f"{step}_camera"
+    CAMERA_BUTTONS[state.lang](key=camera, on_photo_change=lambda: use_camera(step, camera))
+    gallery = f"{step}_gallery"
     st.file_uploader(T("gallery"), type=["jpg", "jpeg", "png"], key=gallery,
-                     on_change=use_upload, args=(check, gallery))
+                     on_change=use_upload, args=(step, gallery))
     st.caption(T("privacy_line"))
 
 
-def urgent_from_answers():
+def light_choice(key):
+    st.radio(T("sim_light"), list(LIGHTS), horizontal=True, key=key,
+             format_func=labels("light_{}"))
+
+
+def top_bar(home=True):
+    left, right = st.columns([3, 2])
+    if home:
+        left.button(T("home"), on_click=go, args=("home",), type="tertiary", key="home")
+    with right.popover(f"\U0001F310 {text.LANGUAGES[state.lang]}", width="stretch"):
+        choices = list(text.LANGUAGES)
+        st.radio(T("language"), choices, index=choices.index(state.lang),
+                 format_func=text.LANGUAGES.get, key="lang_choice", on_change=set_language)
+
+
+def step_header(step, title, ribbon):
+    top_bar()
+    number = STEPS.index(step) + 1
+    st.progress(number / len(STEPS), text=T("step_of", n=number, total=len(STEPS)))
+    poster.heading(title, ribbon, mascot=None)
     if questions.urgent_from_answers(state.answers):
         st.error(T("urgent_banner"))
 
 
+def step_buttons(step, done):
+    """Next (once this check has a finding) or skip."""
+    following = STEPS[STEPS.index(step) + 1]
+    st.button(T(NEXT_LABEL[step]), on_click=go, args=(following,), type="primary",
+              width="stretch", key="next", disabled=not done)
+    st.button(T("skip_step"), on_click=skip, args=(step,), width="stretch", key="skip")
+
+
 def explain(reason, lang=None):
-    """A reason from questions.combine (or a plain sentence) in words."""
-    if isinstance(reason, str):
-        return reason
+    """A reason from questions.conclude in words."""
     key, fields = reason
     lang = lang or state.lang
     fields = dict(fields)
     if "signs" in fields:
         fields["signs"] = "; ".join(text.tr(lang, "sign_" + sign).lower() for sign in fields["signs"])
-    return text.tr(lang, key, **fields)
+    words = text.tr(lang, key, **fields)
+    return words if words.endswith((".", "\u3002", "\u0964")) else words + ("\u3002" if lang.startswith("zh") else ".")
 
 
-def reasons_list(reasons):
-    if reasons:
-        st.markdown("**Why**\n" + "".join(f"\n- {explain(reason)}" for reason in reasons))
+def level_word(level, lang=None):
+    key = "lvl_" + level
+    return text.tr(lang or state.lang, key) if key in text.S else level
 
 
-def remember(check, title, advice, lines, reasons):
-    """What the doctor card shows, in English because the doctor may not read the app's language."""
-    state.summary = {"check": check, "title": title, "advice": advice, "lines": lines,
-                     "reasons": [explain(reason, "en") for reason in reasons]}
-
-
-def result_buttons(other, other_label):
-    summary = state.get("summary")
-    if summary and summary["advice"] != "normal":
-        st.button(T("btn_doctor"), on_click=go, args=("referral",), width="stretch",
-                  key="to_referral")
-    st.button(T("btn_new"), on_click=new_person, type="primary", width="stretch", key="new_person")
-    st.button(other_label, on_click=go, args=(other,), width="stretch", key="other_check")
-
-
-def top_bar():
-    st.button(T("home"), on_click=go, args=("home",), type="tertiary", key="home")
+def bad_photo(message, photo=None):
+    st.error("### " + T("retake", why=text.retake(state.lang, message)))
+    if photo is not None and pipeline.decode(photo) is not None:
+        st.image(photo, width="stretch")
 
 
 def home_page():
-    choices = list(text.LANGUAGES)
-    st.radio(T("language"), choices, index=choices.index(state.lang), format_func=text.LANGUAGES.get,
-             horizontal=True, key="lang_choice", on_change=set_language)
+    top_bar(home=False)
     poster.heading(APP_NAME, T("tagline"), mascot=96)
-    st.button(T("btn_strip"), on_click=start, args=("strip",), type="primary",
-              width="stretch", key="start_strip")
-    st.button(T("btn_eyelid"), on_click=start, args=("eyelid",),
-              width="stretch", key="start_eyelid")
-    st.button(T("btn_nail"), on_click=start, args=("nail",), width="stretch", key="start_nail")
+    st.button(T("btn_start"), on_click=start, type="primary", width="stretch", key="start")
     st.button(T("btn_learn"), on_click=go, args=("learn",), width="stretch", key="start_learn")
-    steps = [(T(f"step{i}_t"), T(f"step{i}_d")) for i in range(1, 5)]
+    steps = [(T(f"step{i}_t"), T(f"step{i}_d")) for i in range(1, 6)]
     poster.panel(T("how_title"), '<div class="steps">' + "".join(
         f'<b class="n">{i}</b><div><b>{title}</b><br>{body}</div>'
         for i, (title, body) in enumerate(steps, 1)) + "</div>")
@@ -224,8 +255,7 @@ def home_page():
 
 
 def questions_page():
-    top_bar()
-    poster.heading(T("q_title"), mascot=64)
+    step_header("questions", T("q_title"), None)
     st.caption(T("q_caption"))
     with st.container(key="panel_about"):
         poster.panel_label(T("q_about"))
@@ -234,11 +264,10 @@ def questions_page():
         poster.panel_label(T("q_warning"))
         for key, _ in questions.WARNING_SIGNS:
             question(key, T("sign_" + key))
-    if state.check == "eyelid":
-        with st.container(key="panel_feeling"):
-            poster.panel_label(T("q_lately"))
-            for key, _ in questions.ANAEMIA_SIGNS:
-                question(key, T("sign_" + key))
+    with st.container(key="panel_feeling"):
+        poster.panel_label(T("q_lately"))
+        for key, _ in questions.ANAEMIA_SIGNS:
+            question(key, T("sign_" + key))
     with st.container(key="panel_bp"):
         poster.panel_label(T("bp_title"))
         st.caption(T("bp_help"))
@@ -246,272 +275,301 @@ def questions_page():
         for column, key, label in ((left, "bp_sys", T("bp_top")), (right, "bp_dia", T("bp_bottom"))):
             column.number_input(label, min_value=0, max_value=300, step=1, format="%d",
                                 value=state.answers.get(key), key=f"input_{key}",
-                                on_change=save_bp, args=(key,))
+                                on_change=save, args=(key, f"input_{key}"))
         reading = questions.blood_pressure(state.answers)
         if reading and reading[2] == "invalid":
             st.warning(T("bp_bad"))
-    st.button(T("next_photo"), on_click=go, args=(state.check,), type="primary",
-              width="stretch", key="to_photo")
+    st.button(T("next_urine"), on_click=go, args=("urine",), type="primary",
+              width="stretch", key="next")
 
 
-def strip_page(layout, chart):
-    top_bar()
-    poster.heading(T("strip_title"), T("strip_ribbon"))
-    urgent_from_answers()
-    notes = config.warnings(layout, chart)
-    if notes:
-        st.warning("Test setup. " + " ".join(notes))
-    st.markdown(T("strip_how"))
-    uploaders("strip")
-
-    photo = state.get("strip_photo")
-    if photo:
-        strip_result(photo, layout, chart)
-
-    with st.expander("No card yet? Try a simulated photo"):
-        st.caption("These are computer drawings, not real tests.")
-        st.select_slider("Protein", [lv["label"] for lv in chart["analytes"]["protein"]],
-                         key="sim_protein")
-        st.select_slider("Glucose", [lv["label"] for lv in chart["analytes"]["glucose"]],
-                         key="sim_glucose")
-        st.radio("Light", list(LIGHTS), horizontal=True, index=1, key="sim_light")
-        st.button("Read this simulated photo", key="sim_strip", on_click=use_simulation,
-                  args=("strip", lambda: simulate_photo(
-                      layout, chart, state.sim_protein, state.sim_glucose, state.sim_light)))
-
-
-def level_word(level):
-    return {"negative": T("lvl_negative"), "trace": T("lvl_trace"),
-            "unsure": T("lvl_unsure")}.get(level, level)
-
-
-def short_reason(result, advice, reasons):
-    """One plain sentence for why the advice is what it is."""
-    if reasons and pipeline.SEVERITY.index(advice) > pipeline.SEVERITY.index(result.advice):
-        return explain(reasons[0])  # the answers raised it
-    if result.advice == "unsure":
-        return T("why_unsure")
-    found = [name for name, reading in result.readings.items() if reading.level != "negative"]
-    if not found:
-        return T("why_normal")
-    return T("why_both" if len(found) == 2 else f"why_{found[0]}")
-
-
-def show_scale(analyte, reading, chart):
-    levels = chart["analytes"][analyte]
+def show_scale(pad, reading, chart):
+    levels = chart["analytes"][pad]
     labels = [lv["label"] for lv in levels]
     current = labels.index(reading.level) if reading.level in labels else None
+    st.markdown(f"**{T('name_' + pad)}**: {level_word(reading.level)}")
     poster.scale([(level_word(lv["label"]), lv["rgb"]) for lv in levels], current,
                  T("scale_this"), T("scale_less"), T("scale_more"))
 
 
-def strip_result(photo, layout, chart):
-    if state.get("strip_simulated"):
-        st.info("Simulated photo (a drawing).")
+def urine_page(layout, chart):
+    step_header("urine", T("strip_title"), T("strip_ribbon"))
+    if config.warnings(layout, chart):
+        st.warning(T("test_setup"))
+    st.markdown(T("strip_how"))
+    uploaders("urine")
+
+    photo = state.get("urine_photo")
+    if photo:
+        urine_result(photo, layout, chart)
+    step_buttons("urine", "urine" in state.found)
+
+    with st.expander(T("sim_title")):
+        st.caption(T("sim_note"))
+        st.selectbox(T("sim_strip"), list(sheet.SHEET), key="sim_scenario",
+                     format_func=labels("scenario_{}"))
+        light_choice("sim_light")
+        st.button(T("sim_read"), key="sim_urine", on_click=use_simulation,
+                  args=("urine", lambda: simulate_photo(layout, chart, state.sim_scenario,
+                                                        state.sim_light)))
+
+
+def urine_result(photo, layout, chart):
+    if state.get("urine_simulated"):
+        st.info(T("sim_info"))
     began = time.perf_counter()
-    with st.spinner("Reading…"):
+    with st.spinner("\u2026"):
         result = pipeline.analyze_bytes(photo, layout, chart)
     seconds = time.perf_counter() - began
 
     if not result.ok:
-        state.pop("summary", None)
-        st.error("### " + T("retake", why=text.retake(state.lang, result.problem)))
-        if pipeline.decode(photo) is not None:
-            st.image(photo, width="stretch")
+        state.found.pop("urine", None)
+        bad_photo(result.problem, photo)
     else:
-        protein_found = result.readings["protein"].level != "negative"
-        advice, reasons = questions.combine("strip", result.advice, state.answers, protein_found)
-        remember("strip", "Urine strip (protein and glucose)", advice,
-                 [f"{name.capitalize()}: {reading.level}" for name, reading in result.readings.items()],
-                 reasons)
-        poster.verdict(advice, T("adv_" + advice), short_reason(result, advice, reasons),
-                       label=T("result"))
-        st.markdown(f"**{T('screening_only')}**")
-        for analyte, reading in result.readings.items():
-            st.markdown(f"**{T('name_' + analyte)}**: {level_word(reading.level)}")
-            show_scale(analyte, reading, chart)
+        levels = {pad: reading.level for pad, reading in result.readings.items()}
+        state.found["urine"] = (result.advice, levels)
+        kinds = questions.found_in_urine(levels)
+        detail = " ".join(explain(("why_" + kind, {})) for kind in kinds)
+        if not detail:
+            detail = explain(("why_clear" if result.advice == "normal" else "why_unsure", {}))
+        poster.verdict(result.advice, T("adv_" + result.advice), detail, label=T("urine_result"))
+        for pad in KEY_PADS:
+            show_scale(pad, result.readings[pad], chart)
+        with st.expander(T("other_pads")):
+            for pad in result.readings:
+                if pad not in KEY_PADS:
+                    show_scale(pad, result.readings[pad], chart)
         st.caption(T("scale_note"))
-        st.caption(T("normal_note"))
 
     if result.card is not None:
-        with st.expander("What the card did"):
-            st.image(photo, width="stretch", caption="The photo")
-            st.image(pipeline.outline(result.card, layout), width="stretch",
-                     caption="Card flattened; pink boxes show where colour is read")
+        with st.expander(T("card_did")):
+            st.image(photo, width="stretch", caption=T("card_photo"))
+            st.image(pipeline.outline(result.card, layout, result.squares or None),
+                     width="stretch", caption=T("card_flat"))
             if result.corrected is not None:
-                st.image(result.corrected, width="stretch", caption="After colour correction")
-                for analyte, reading in result.readings.items():
-                    st.markdown(f"{analyte.capitalize()}: "
-                                + poster.swatch(reading.seen, "camera")
-                                + poster.swatch(reading.corrected, "corrected"),
-                                unsafe_allow_html=True)
-                st.caption(f"Colour error left on the gray squares: {result.gray_error:.1f} "
-                           f"(limit {pipeline.MAX_GRAY_ERROR:.0f}). Read in {seconds:.1f} s.")
-    if result.ok:
-        result_buttons("eyelid", T("btn_eyelid_also"))
-
-
-def tap_spot(photo, image, start_point, prompt):
-    """Show the photo and return the spot the person tapped (shares of width and height)."""
-    st.markdown(f"**{prompt}**")
-    scale = min(1.0, 1100 / image.shape[1])
-    small = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-    source = "data:image/jpeg;base64," + base64.b64encode(to_jpeg(small, 85)).decode()
-    tapped = TAP_PHOTO(key="tap_" + hashlib.sha1(photo).hexdigest()[:12],
-                       data={"src": source, "point": start_point},
-                       on_point_change=lambda: None)
-    return getattr(tapped, "point", None) or start_point
+                st.image(result.corrected, width="stretch", caption=T("card_after"))
+                st.caption(T("card_error", error=f"{result.gray_error:.1f}",
+                             limit=f"{pipeline.MAX_GRAY_ERROR:.0f}", seconds=f"{seconds:.1f}"))
 
 
 def card_correction_for(photo, layout):
     """(image, correction), or None after showing why the photo cannot be used."""
     image = pipeline.decode(photo)
     if image is None:
-        st.error("### Retake: this file is not a JPEG or PNG photo")
+        bad_photo("this file is not a JPEG or PNG photo")
         return None
     try:
         return image, anaemia.card_correction(image, layout)
     except pipeline.Retake as problem:
-        st.error(f"### Retake: {problem}")
-        st.image(photo, width="stretch")
+        bad_photo(str(problem), photo)
         return None
 
 
-def eyelid_page(layout):
-    top_bar()
-    poster.heading("Eyelid check", "Anaemia, experimental")
-    urgent_from_answers()
-    st.warning("Experimental demo. The colour cut-offs are made up for illustration and have "
-               "not been tested on patients. It cannot diagnose or rule out anaemia.")
-    st.markdown("Pull the lower eyelid down. Frame it together with the whole card, "
-                "the card flat and facing the phone.")
+def spot_key(name, photo):
+    return f"tap_{name}_{hashlib.sha1(photo).hexdigest()[:12]}"
+
+
+def tap_photo(name, photo, image, start, prompt):
+    """Show the photo; remember the spot tapped on it (shares of width and height)."""
+    st.markdown(f"**{prompt}**")
+    scale = min(1.0, 1100 / image.shape[1])
+    small = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    source = "data:image/jpeg;base64," + base64.b64encode(to_jpeg(small, 85)).decode()
+    key = spot_key(name, photo)
+
+    def keep():
+        state.taps[key] = state[key].point
+
+    TAP_PHOTO(key=key, data={"src": source, "point": state.taps.get(key, start)},
+              on_point_change=keep)
+
+
+def read_at(step, read, image, correction, point, **extra):
+    """One tapped spot: the finding, or None after saying why the spot will not do."""
+    if not point:
+        state.found.pop(step, None)
+        return None
+    try:
+        spot = read(image, correction, point, **extra)
+    except pipeline.Retake as problem:
+        state.found.pop(step, None)
+        why = text.retake(state.lang, str(problem))
+        st.warning(why[:1].upper() + why[1:])
+        return None
+    state.found[step] = spot.finding
+    return spot
+
+
+def spot_details(spot, cuts):
+    st.markdown(poster.swatch(spot.seen, "camera") + poster.swatch(spot.corrected, "corrected"),
+                unsafe_allow_html=True)
+    st.caption(T("redness_note", value=f"{spot.value:.1f}", cuts=cuts))
+
+
+def eyelid_page(layout, chart, tissue):
+    step_header("eyelid", T("eye_title"), T("experimental"))
+    st.warning(T("eye_warning"))
+    st.markdown(T("eye_how"))
     uploaders("eyelid")
 
     photo = state.get("eyelid_photo")
     if photo:
         eyelid_result(photo, layout)
+    else:
+        state.found.pop("eyelid", None)
+        state.found.pop("sclera", None)
+    step_buttons("eyelid", "eyelid" in state.found)
 
-    with st.expander("No card yet? Try a simulated eye"):
-        st.caption("These are drawings, not photos of real people.")
-        st.radio("Eyelid", list(TISSUES), horizontal=True, key="sim_tissue")
-        st.radio("Light", list(LIGHTS), horizontal=True, index=1, key="sim_eye_light")
-        st.button("Read this simulated eye", key="sim_eye", on_click=use_simulation,
-                  args=("eyelid", lambda: simulate_eye(layout, state.sim_tissue,
-                                                       state.sim_eye_light)))
+    with st.expander(T("sim_title")):
+        st.caption(T("sim_note"))
+        st.radio(T("eye_inner"), ["normal", "mild", "moderate", "severe"], horizontal=True,
+                 key="sim_tissue", format_func=labels("tissue_{}"))
+        st.radio(T("eye_white"), ["white", "yellow"], horizontal=True, key="sim_sclera",
+                 format_func=labels("sclera_{}"))
+        light_choice("sim_eye_light")
+        st.button(T("sim_read"), key="sim_eyelid", on_click=use_simulation,
+                  args=("eyelid", lambda: simulate_eye(layout, state.sim_tissue, tissue["swatches"],
+                                                       state.sim_eye_light,
+                                                       sclera=state.sim_sclera)))
 
 
 def eyelid_result(photo, layout):
     simulated = state.get("eyelid_simulated")
     found = card_correction_for(photo, layout)
     if found is None:
+        state.found.pop("eyelid", None)
+        state.found.pop("sclera", None)
         return
     image, correction = found
     if simulated:
-        st.info("Simulated eye (a drawing).")
-    point = tap_spot(photo, image, list(EYE_POINT) if simulated else None,
-                     "Tap the middle of the pink inner lower eyelid.")
-    if not point:
-        return
+        st.info(T("sim_info"))
+    target = st.radio(T("eye_what"), ["eyelid", "sclera"], horizontal=True, key="eye_target",
+                      format_func={"eyelid": T("eye_inner"), "sclera": T("eye_white")}.get)
+    starts = {"eyelid": list(EYE_POINT), "sclera": list(SCLERA_POINT)} if simulated else {}
+    tap_photo(target, photo, image, starts.get(target),
+              T("tap_eyelid" if target == "eyelid" else "tap_white"))
+    points = {name: state.taps.get(spot_key(name, photo), starts.get(name))
+              for name in ("eyelid", "sclera")}
 
-    try:
-        eyelid = anaemia.read_spot(image, correction, point)
-    except pipeline.Retake as problem:
-        st.warning(str(problem).capitalize() + ".")
-        return
-    advice, reasons = questions.combine("eyelid", eyelid.advice, state.answers)
-    poster.verdict(advice, *anaemia.ADVICE[advice])
-    st.markdown("**Experimental. Screening only, not a diagnosis.**")
-    if eyelid.advice != "normal":
-        reasons.insert(0, "The inner eyelid looks paler than the demo cut-off.")
-    reasons_list(reasons)
-    remember("eyelid", "Eyelid colour check (experimental)", advice,
-             [anaemia.ADVICE[advice][0]], reasons)
-    st.markdown(poster.swatch(eyelid.seen, "camera") + poster.swatch(eyelid.corrected, "corrected"),
-                unsafe_allow_html=True)
-    st.caption(f"Redness (a*): {eyelid.redness:.1f}. The cut-offs ({anaemia.PALE_BELOW:.0f} and "
-               f"{anaemia.VERY_PALE_BELOW:.0f}) are placeholders, not clinically validated.")
-    result_buttons("strip", "Also check a urine strip")
+    eyelid = read_at("eyelid", anaemia.read_eyelid, image, correction, points["eyelid"])
+    sclera = read_at("sclera", anaemia.read_sclera, image, correction, points["sclera"])
+    if eyelid:
+        poster.verdict(EYELID_TONE[eyelid.finding], T("eye_" + eyelid.finding), label=T("result"))
+        spot_details(eyelid, f"{anaemia.PALE_BELOW:.0f} / {anaemia.VERY_PALE_BELOW:.0f}")
+    if sclera:
+        yellow = sclera.finding == "yellow"
+        poster.verdict("urgent" if yellow else "normal",
+                       T("eye_yellow" if yellow else "eye_clear"), label=T("result"))
+        spot_details(sclera, f"{anaemia.YELLOW_ABOVE:.0f}")
 
 
-def nail_page(layout):
-    top_bar()
-    poster.heading("Nail check", "Anaemia, experimental")
-    urgent_from_answers()
-    st.warning("Experimental demo. The colour cut-off is made up for illustration and has not "
-               "been tested on patients. It cannot diagnose or rule out anaemia, and it never "
-               "gives a haemoglobin number.")
-    st.markdown("**Before the photo**\n"
-                "- Take off nail polish and false nails.\n"
-                "- Warm your hands: cold hands make nails look pale.\n"
-                "- Flash off.\n\n"
-                "Rest one finger next to the card, nail facing the phone, with the whole card in "
-                "the picture.")
-    st.toggle("My hands are cold", key="nail_cold")
+def nail_page(layout, chart, tissue):
+    step_header("nail", T("nail_title"), T("experimental"))
+    st.warning(T("nail_warning"))
+    st.markdown(f"**{T('nail_before')}**\n- {T('nail_polish')}\n- {T('nail_warm')}\n- {T('nail_press')}")
+    st.markdown(T("nail_how"))
+    question("cold", T("nail_cold"))
     uploaders("nail")
 
     photo = state.get("nail_photo")
     if photo:
         nail_result(photo, layout)
+    else:
+        state.found.pop("nail", None)
+    step_buttons("nail", "nail" in state.found)
 
-    with st.expander("No card yet? Try a simulated fingernail"):
-        st.caption("These are drawings, not photos of real people.")
-        st.radio("Nail bed", list(NAIL_TISSUES), horizontal=True, key="sim_nail_tissue")
-        st.radio("Light", list(LIGHTS), horizontal=True, index=1, key="sim_nail_light")
-        st.button("Read this simulated nail", key="sim_nail", on_click=use_simulation,
+    with st.expander(T("sim_title")):
+        st.caption(T("sim_note"))
+        st.radio(T("nail_title"), ["normal", "pale"], horizontal=True, key="sim_nail_tissue",
+                 format_func=labels("tissue_{}"))
+        light_choice("sim_nail_light")
+        st.button(T("sim_read"), key="sim_nail", on_click=use_simulation,
                   args=("nail", lambda: simulate_nail(layout, state.sim_nail_tissue,
-                                                      state.sim_nail_light)))
+                                                      tissue["swatches"], state.sim_nail_light)))
 
 
 def nail_result(photo, layout):
     simulated = state.get("nail_simulated")
     found = card_correction_for(photo, layout)
     if found is None:
+        state.found.pop("nail", None)
         return
     image, correction = found
     if simulated:
-        st.info("Simulated fingernail (a drawing).")
-    point = tap_spot(photo, image, list(NAIL_POINT) if simulated else None,
-                     "Tap the middle of the nail.")
-    if not point:
-        return
+        st.info(T("sim_info"))
+    start = list(nail_point(layout)) if simulated else None
+    tap_photo("nail", photo, image, start, T("tap_nail"))
+    cold = bool(state.answers.get("cold"))
+    nail = read_at("nail", anaemia.read_nail, image, correction,
+                   state.taps.get(spot_key("nail", photo), start), cold_hands=cold)
+    if nail:
+        pale = nail.finding == "pale"
+        detail = "nail_pale_d" if pale else "nail_cold_d" if cold else "nail_unsure_d"
+        poster.verdict("lab" if pale else "unsure", T("nail_pale" if pale else "nail_unsure"),
+                       T(detail), label=T("result"))
+        with st.expander(T("card_did")):
+            spot_details(nail, f"{anaemia.NAIL_PALE_BELOW:.0f}")
 
-    cold = bool(state.get("nail_cold"))
-    try:
-        nail = anaemia.read_nail(image, correction, point, cold_hands=cold)
-    except pipeline.Retake as problem:
-        st.warning(str(problem).capitalize() + ".")
-        return
-    advice, reasons = questions.combine("nail", nail.advice, state.answers)
-    title, detail = anaemia.NAIL_ADVICE[advice]
-    if cold and advice == "unsure":
-        detail = "Your hands are cold. Warm them, then retake."
-    poster.verdict(advice, title, detail)
-    st.markdown("**Experimental. Screening only, not a diagnosis.**")
-    reasons_list(reasons)
-    remember("nail", "Fingernail colour check (experimental)", advice, [title], reasons)
-    with st.expander("How this was read"):
-        st.markdown(poster.swatch(nail.seen, "camera") + poster.swatch(nail.corrected, "corrected"),
-                    unsafe_allow_html=True)
-        st.caption(f"Redness (a*): {nail.redness:.1f}. The cut-off ({anaemia.NAIL_PALE_BELOW:.0f}) "
-                   "is a placeholder, not clinically validated.")
-    result_buttons("strip", "Also check a urine strip")
+
+def check_lines(found, lang):
+    """(check, one line saying what it found) for urine, eyelid and nail."""
+    say = lambda key: text.tr(lang, key)
+    urine = found.get("urine")
+    if urine:
+        advice, levels = urine
+        unusual = [f"{say('name_' + pad)}: {level_word(level, lang)}" for pad, level in levels.items()
+                   if level not in (sheet.NORMAL[pad],) and pad not in ("ph", "sg")]
+        urine_line = say("adv_" + advice) + " \u00b7 " + (", ".join(unusual) or say("found_nothing"))
+    else:
+        urine_line = say("not_done")
+    eye = [say("eye_" + found["eyelid"])] if "eyelid" in found else [say("not_done")]
+    if "sclera" in found:
+        eye.append(say("eye_yellow" if found["sclera"] == "yellow" else "eye_clear"))
+    nail = found.get("nail")
+    nail_line = say("nail_pale" if nail == "pale" else "nail_unsure") if nail else say("not_done")
+    return [("sec_urine", urine_line), ("sec_eye", " \u00b7 ".join(eye)), ("sec_nail", nail_line)]
+
+
+def conclusion():
+    found = state.found
+    return questions.conclude(state.answers, found.get("urine"), found.get("eyelid"),
+                              found.get("sclera"), found.get("nail"))
+
+
+def result_page(layout, chart):
+    step_header("result", T("final_title"), T("final_ribbon"))
+    advice, reasons = conclusion()
+    poster.verdict(advice, T("adv_" + advice), T("do_" + advice), label=T("todo"))
+    st.markdown(f"**{T('screening_only')}**")
+    st.markdown(f"**{T('why_heading')}**\n" + "".join(f"\n- {explain(reason)}" for reason in reasons))
+    for name, line in check_lines(state.found, state.lang):
+        with st.container(border=True):
+            st.markdown(f"**{T(name)}**  \n{line}")
+    st.caption(T("normal_note"))
+    if config.warnings(layout, chart):
+        st.caption(T("test_setup"))
+    if advice != "normal":
+        st.button(T("btn_doctor"), on_click=go, args=("referral",), width="stretch",
+                  key="to_referral")
+    st.button(T("btn_new"), on_click=new_person, type="primary", width="stretch", key="new_person")
 
 
 def referral_page(layout, chart):
-    summary = state.get("summary")
-    if not summary:
-        go("home")
-        st.rerun()
-    st.button(T("ref_back"), on_click=go, args=(summary["check"],), type="tertiary", key="ref_back")
+    st.button(T("ref_back"), on_click=go, args=("result",), type="tertiary", key="ref_back")
     st.markdown(f"**{T('ref_intro')}**")
     answers = state.answers
-    with st.container(border=True):
+    advice, reasons = conclusion()
+    with st.container(border=True):   # in English, so any clinician can read it
         st.markdown("### Phone screening result: not a diagnosis")
-        st.markdown(f"**Date:** {datetime.date.today():%d %B %Y}  \n**Check:** {summary['title']}")
-        st.markdown("\n".join(f"- {line}" for line in summary["lines"]))
-        st.markdown(f"## Advice: {summary_title(summary)}")
-        if summary["reasons"]:
-            st.markdown("**Why**\n" + "".join(f"\n- {reason}" for reason in summary["reasons"]))
+        st.markdown(f"**Date:** {datetime.date.today():%d %B %Y}")
+        st.markdown(f"## Advice: {text.tr('en', 'adv_' + advice)}")
+        st.markdown("**Why**\n" + "".join(f"\n- {explain(reason, 'en')}" for reason in reasons))
+        urine = state.found.get("urine")
+        if urine:
+            st.markdown("**Urine strip:** " + ", ".join(
+                f"{pad.upper()} {level}" for pad, level in urine[1].items()))
+        for name, line in check_lines(state.found, "en")[1:]:
+            st.markdown(f"**{text.tr('en', name)}:** {line}")
         signs = [text.tr("en", "sign_" + key) for key in questions.warning_keys(answers)]
         if signs:
             st.markdown("**Warning signs reported:** " + "; ".join(signs))
@@ -520,22 +578,11 @@ def referral_page(layout, chart):
         reading = questions.blood_pressure(answers)
         if reading and reading[2] != "invalid":
             st.markdown(f"**Blood pressure entered by the user:** {reading[0]}/{reading[1]} mmHg")
-        confirm = ("a laboratory urine test, a blood pressure check and a clinical examination"
-                   if summary["check"] == "strip" else
-                   "a haemoglobin blood test and a clinical examination")
-        st.markdown(f"Please confirm with {confirm}.")
-        notes = config.warnings(layout, chart)
-        if notes:
-            st.caption("Demo build: " + " ".join(notes))
+        st.markdown("Please confirm with a laboratory urine test, a haemoglobin blood test, a blood "
+                    "pressure check and a clinical examination.")
+        if config.warnings(layout, chart):
+            st.caption("Demo build: " + text.tr("en", "test_setup"))
     st.caption(T("ref_save"))
-
-
-def summary_title(summary):
-    """The advice in words, as the result screen showed it, in English."""
-    if summary["check"] == "strip":
-        return text.tr("en", "adv_" + summary["advice"])
-    table = anaemia.NAIL_ADVICE if summary["check"] == "nail" else anaemia.ADVICE
-    return table[summary["advice"]][0]
 
 
 def learn_page():
@@ -600,13 +647,14 @@ def learn_anaemia():
 
 poster.style()
 poster.notice(T("notice"))
-layout, chart = config.load_layout(), config.load_chart()
+layout, chart, tissue = config.load_layout(), config.load_chart(), config.load_tissue()
 {
     "home": home_page,
     "questions": questions_page,
-    "strip": lambda: strip_page(layout, chart),
-    "eyelid": lambda: eyelid_page(layout),
-    "nail": lambda: nail_page(layout),
+    "urine": lambda: urine_page(layout, chart),
+    "eyelid": lambda: eyelid_page(layout, chart, tissue),
+    "nail": lambda: nail_page(layout, chart, tissue),
+    "result": lambda: result_page(layout, chart),
     "referral": lambda: referral_page(layout, chart),
     "learn": learn_page,
 }[state.page]()

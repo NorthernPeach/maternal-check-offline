@@ -1,36 +1,30 @@
-"""EXPERIMENTAL eyelid and fingernail colour checks.
+"""EXPERIMENTAL eyelid, sclera and fingernail colour checks.
 
-The eyelid check is carried over from the first anaemia demo. The redness cut-offs
-of both are illustrative only: they were not derived from patient data and have no
-medical validity. They use the same colour card as the strips.
+The cut-offs (config/tissue.json) are set halfway between printed swatches: they
+were not derived from patient data and have no medical validity. They use the
+same colour card as the strips.
 """
 from dataclasses import dataclass
 
 import numpy as np
 
-from . import pipeline
+from . import config, pipeline
 from .color import to_lab, to_srgb
 
-PALE_BELOW = 30.0       # CIELAB a* of the card-corrected inner eyelid
-VERY_PALE_BELOW = 18.0
-SPOT = 0.015            # radius of the sampled circle, as a share of photo width
-NAIL_PALE_BELOW = 22.0  # CIELAB a* of the card-corrected nail bed (made up, like the above)
-
-ADVICE = {
-    "normal": ("No strong signs of pallor",
-               "This cannot rule out anaemia. If you feel unwell, get a blood test."),
-    "lab": ("A blood test is recommended", "Ask for a haemoglobin test at a clinic."),
-    "urgent": ("See a doctor urgently",
-               "Please do not wait: visit a clinic or doctor as soon as you can."),
-}
+_CUT = config.load_tissue() if config.TISSUE_PATH.exists() else {}
+PALE_BELOW = _CUT.get("eyelid_pale_below", 30.0)             # CIELAB a*, card-corrected
+VERY_PALE_BELOW = _CUT.get("eyelid_very_pale_below", 18.0)
+YELLOW_ABOVE = _CUT.get("sclera_yellow_above", 20.0)         # CIELAB b*
+NAIL_PALE_BELOW = _CUT.get("nail_pale_below", 22.0)          # CIELAB a*
+SPOT = 0.012            # radius of the sampled circle, as a share of photo width
 
 
 @dataclass
-class Eyelid:
+class Spot:
     seen: tuple         # RGB as photographed
     corrected: tuple    # RGB after card correction
-    redness: float
-    advice: str         # key of ADVICE
+    value: float        # a* (eyelid, nail) or b* (sclera)
+    finding: str        # eyelid: normal/pale/very_pale; sclera: white/yellow; nail: pale/unsure
 
 
 def card_correction(image, layout):
@@ -56,47 +50,33 @@ def sample_spot(image, correction, point):
     return seen, corrected, to_lab(corrected)
 
 
-def read_spot(image, correction, point):
-    """Read the eyelid colour around point = (x, y), as shares of width and height."""
+def _spot(seen, corrected, value, finding):
+    return Spot(seen=tuple(int(round(v)) for v in seen),
+                corrected=tuple(int(round(v)) for v in to_srgb(corrected)),
+                value=float(value), finding=finding)
+
+
+def read_eyelid(image, correction, point):
+    """The inner lower eyelid around point = (x, y), as shares of width and height."""
     seen, corrected, (lightness, a, b) = sample_spot(image, correction, point)
-    if not (25 < lightness < 88 and a > 4 and -10 < b < 45):
+    if not (25 < lightness < 97 and a > 2 and -12 < b < 25):
         raise pipeline.Retake("that does not look like inner eyelid, tap another spot")
-    advice = "urgent" if a < VERY_PALE_BELOW else "lab" if a < PALE_BELOW else "normal"
-    return Eyelid(
-        seen=tuple(int(round(v)) for v in seen),
-        corrected=tuple(int(round(v)) for v in to_srgb(corrected)),
-        redness=float(a),
-        advice=advice,
-    )
+    finding = "very_pale" if a < VERY_PALE_BELOW else "pale" if a < PALE_BELOW else "normal"
+    return _spot(seen, corrected, a, finding)
 
 
-# The nail check says only one of two things: never "normal", never a number.
-NAIL_ADVICE = {
-    "lab": ("Possible anaemia: get a blood test", "Ask for a haemoglobin test at a clinic."),
-    "unsure": ("Not sure: retake the photo",
-               "This check cannot say you are fine. If you feel unwell, get a blood test anyway."),
-    "urgent": ADVICE["urgent"],
-}
-
-
-@dataclass
-class Nail:
-    seen: tuple
-    corrected: tuple
-    redness: float
-    advice: str         # key of NAIL_ADVICE: "lab" or "unsure"
+def read_sclera(image, correction, point):
+    """The white of the eye around point: does it look yellow?"""
+    seen, corrected, (lightness, a, b) = sample_spot(image, correction, point)
+    if not (55 < lightness and -12 < a < 14 and b < 75):
+        raise pipeline.Retake("that does not look like the white of the eye, tap another spot")
+    return _spot(seen, corrected, b, "yellow" if b > YELLOW_ABOVE else "white")
 
 
 def read_nail(image, correction, point, cold_hands=False):
-    """Read the nail bed at point. Raises pipeline.Retake when the spot cannot be used."""
+    """The nail bed around point. It only ever finds "pale" or says it is not sure."""
     seen, corrected, (lightness, a, b) = sample_spot(image, correction, point)
-    if not (45 < lightness < 94 and a > 2 and -10 < b < 38):
+    if not (40 < lightness < 97 and a > 2 and -12 < b < 25):
         raise pipeline.Retake("that does not look like a nail bed, tap the middle of the nail")
     # Cold hands make nail beds pale for no medical reason, so then it is never a finding.
-    advice = "lab" if a < NAIL_PALE_BELOW and not cold_hands else "unsure"
-    return Nail(
-        seen=tuple(int(round(v)) for v in seen),
-        corrected=tuple(int(round(v)) for v in to_srgb(corrected)),
-        redness=float(a),
-        advice=advice,
-    )
+    return _spot(seen, corrected, a, "pale" if a < NAIL_PALE_BELOW and not cold_hands else "unsure")

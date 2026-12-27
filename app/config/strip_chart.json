@@ -1,19 +1,342 @@
 {
-  "_comment": "From the key and colours on Person 2's MOCK (printed) strips. Set mock=false only after replacing levels and colours with those of the real strip brand. advice is one of normal, lab, urgent; it follows the concentration, so confirm these rules with a clinician.",
-  "mock": true,
-  "analytes": {
-    "protein": [
-      {"label": "negative", "mg_dl": 0, "rgb": [215, 215, 115], "advice": "normal", "measured": false},
-      {"label": "trace", "mg_dl": 30, "rgb": [175, 200, 115], "advice": "lab", "measured": false},
-      {"label": "+", "mg_dl": 100, "rgb": [125, 180, 125], "advice": "urgent", "measured": false},
-      {"label": "++", "mg_dl": 300, "rgb": [75, 155, 135], "advice": "urgent", "measured": false}
+ "mock": true,
+ "analytes": {
+  "leu": [
+   {
+    "label": "negative",
+    "rgb": [
+     238,
+     238,
+     211
     ],
-    "glucose": [
-      {"label": "negative", "mg_dl": 0, "rgb": [125, 195, 195], "advice": "normal", "measured": false},
-      {"label": "trace", "mg_dl": 100, "rgb": [145, 190, 130], "advice": "lab", "measured": false},
-      {"label": "+", "mg_dl": 250, "rgb": [145, 155, 75], "advice": "lab", "measured": false},
-      {"label": "++", "mg_dl": 500, "rgb": [150, 105, 55], "advice": "lab", "measured": false},
-      {"label": "+++", "mg_dl": 2000, "rgb": [115, 65, 45], "advice": "urgent", "measured": false}
-    ]
-  }
+    "advice": "normal",
+    "measured": true
+   },
+   {
+    "label": "large",
+    "rgb": [
+     107,
+     113,
+     130
+    ],
+    "advice": "lab",
+    "measured": true
+   }
+  ],
+  "nit": [
+   {
+    "label": "negative",
+    "rgb": [
+     240,
+     241,
+     224
+    ],
+    "advice": "normal",
+    "measured": true
+   },
+   {
+    "label": "positive",
+    "rgb": [
+     231,
+     209,
+     210
+    ],
+    "advice": "lab",
+    "measured": true
+   }
+  ],
+  "uro": [
+   {
+    "label": "normal",
+    "rgb": [
+     236,
+     229,
+     199
+    ],
+    "advice": "normal",
+    "measured": true
+   },
+   {
+    "label": "++",
+    "rgb": [
+     181,
+     134,
+     126
+    ],
+    "advice": "lab",
+    "measured": true
+   },
+   {
+    "label": "+++",
+    "rgb": [
+     114,
+     71,
+     70
+    ],
+    "advice": "urgent",
+    "measured": true
+   }
+  ],
+  "pro": [
+   {
+    "label": "negative",
+    "rgb": [
+     230,
+     219,
+     86
+    ],
+    "advice": "normal",
+    "measured": true
+   },
+   {
+    "label": "+",
+    "rgb": [
+     199,
+     203,
+     81
+    ],
+    "advice": "lab",
+    "measured": true
+   },
+   {
+    "label": "++",
+    "rgb": [
+     152,
+     177,
+     95
+    ],
+    "advice": "urgent",
+    "measured": true
+   },
+   {
+    "label": "+++",
+    "rgb": [
+     93,
+     132,
+     97
+    ],
+    "advice": "urgent",
+    "measured": true
+   }
+  ],
+  "ph": [
+   {
+    "label": "5.0",
+    "rgb": [
+     195,
+     136,
+     72
+    ],
+    "advice": "normal",
+    "measured": true,
+    "info": true
+   },
+   {
+    "label": "6.0",
+    "rgb": [
+     204,
+     157,
+     79
+    ],
+    "advice": "normal",
+    "measured": true,
+    "info": true
+   },
+   {
+    "label": "6.5",
+    "rgb": [
+     182,
+     158,
+     73
+    ],
+    "advice": "normal",
+    "measured": true,
+    "info": true
+   },
+   {
+    "label": "7.5",
+    "rgb": [
+     132,
+     147,
+     75
+    ],
+    "advice": "normal",
+    "measured": true,
+    "info": true
+   }
+  ],
+  "blo": [
+   {
+    "label": "negative",
+    "rgb": [
+     219,
+     183,
+     76
+    ],
+    "advice": "normal",
+    "measured": true
+   },
+   {
+    "label": "small",
+    "rgb": [
+     106,
+     125,
+     73
+    ],
+    "advice": "lab",
+    "measured": true
+   },
+   {
+    "label": "moderate",
+    "rgb": [
+     68,
+     99,
+     68
+    ],
+    "advice": "lab",
+    "measured": true
+   },
+   {
+    "label": "large",
+    "rgb": [
+     42,
+     73,
+     60
+    ],
+    "advice": "urgent",
+    "measured": true
+   }
+  ],
+  "sg": [
+   {
+    "label": "1.015",
+    "rgb": [
+     114,
+     132,
+     69
+    ],
+    "advice": "normal",
+    "measured": true,
+    "info": true
+   },
+   {
+    "label": "1.020",
+    "rgb": [
+     131,
+     133,
+     63
+    ],
+    "advice": "normal",
+    "measured": true,
+    "info": true
+   },
+   {
+    "label": "1.025",
+    "rgb": [
+     142,
+     121,
+     65
+    ],
+    "advice": "normal",
+    "measured": true,
+    "info": true
+   }
+  ],
+  "ket": [
+   {
+    "label": "negative",
+    "rgb": [
+     226,
+     212,
+     186
+    ],
+    "advice": "normal",
+    "measured": true
+   },
+   {
+    "label": "trace",
+    "rgb": [
+     211,
+     174,
+     157
+    ],
+    "advice": "normal",
+    "measured": true
+   },
+   {
+    "label": "moderate",
+    "rgb": [
+     99,
+     44,
+     54
+    ],
+    "advice": "lab",
+    "measured": true
+   }
+  ],
+  "bil": [
+   {
+    "label": "negative",
+    "rgb": [
+     239,
+     236,
+     221
+    ],
+    "advice": "normal",
+    "measured": true
+   },
+   {
+    "label": "small",
+    "rgb": [
+     204,
+     180,
+     142
+    ],
+    "advice": "lab",
+    "measured": true
+   },
+   {
+    "label": "large",
+    "rgb": [
+     130,
+     103,
+     86
+    ],
+    "advice": "urgent",
+    "measured": true
+   }
+  ],
+  "glu": [
+   {
+    "label": "negative",
+    "rgb": [
+     142,
+     176,
+     184
+    ],
+    "advice": "normal",
+    "measured": true
+   },
+   {
+    "label": "++",
+    "rgb": [
+     126,
+     113,
+     57
+    ],
+    "advice": "lab",
+    "measured": true
+   },
+   {
+    "label": "++++",
+    "rgb": [
+     74,
+     54,
+     48
+    ],
+    "advice": "urgent",
+    "measured": true
+   }
+  ]
+ }
 }

@@ -1,0 +1,54 @@
+{
+ "eyelid_pale_below": 26.7,
+ "eyelid_very_pale_below": 8.8,
+ "sclera_yellow_above": 20.6,
+ "nail_pale_below": 28.3,
+ "swatches": {
+  "eyelid": {
+   "normal": [
+    184,
+    108,
+    117
+   ],
+   "mild": [
+    224,
+    165,
+    171
+   ],
+   "moderate": [
+    243,
+    209,
+    207
+   ],
+   "severe": [
+    255,
+    238,
+    238
+   ]
+  },
+  "sclera": {
+   "white": [
+    255,
+    255,
+    254
+   ],
+   "yellow": [
+    253,
+    236,
+    156
+   ]
+  },
+  "nail": {
+   "normal": [
+    169,
+    93,
+    104
+   ],
+   "pale": [
+    214,
+    153,
+    167
+   ]
+  }
+ }
+}

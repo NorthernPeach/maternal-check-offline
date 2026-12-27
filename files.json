@@ -9,9 +9,12 @@
   "stripreader/render.py",
   "stripreader/anaemia.py",
   "stripreader/questions.py",
+  "stripreader/sheet.py",
   "stripreader/text.py",
+  "stripreader/text_hant.py",
   "config/card_layout.json",
-  "config/strip_chart.json"
+  "config/strip_chart.json",
+  "config/tissue.json"
  ],
  "config": {
   "theme.base": "light",

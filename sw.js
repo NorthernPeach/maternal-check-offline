@@ -1,3 +1,4 @@
+// app version: 1552ce961c20
 // Keeps everything the app downloads, so it can start again with no internet.
 const CACHE = 'maternal-check-offline-1';
 const FLAGS = 'maternal-check-offline-flags';
@@ -12,7 +13,8 @@ self.addEventListener('install', (event) => event.waitUntil((async () => {
   const cache = await caches.open(CACHE);
   const save = async (url) => {
     const index = url.startsWith('https://pypi.org/simple/');
-    const response = await fetch(url, index ? { headers: { Accept: 'application/vnd.pypi.simple.v1+json' } } : {});
+    const own = url.startsWith('./') ? { cache: 'no-cache' } : {};
+    const response = await fetch(url, index ? { headers: { Accept: 'application/vnd.pypi.simple.v1+json' } } : own);
     if (!response.ok) throw new Error(`could not save ${url}`);
     await cache.put(url, response);
   };

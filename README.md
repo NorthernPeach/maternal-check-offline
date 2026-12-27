@@ -1,12 +1,12 @@
 # Maternal Check: offline trial
 
-A trial copy of a phone web page that reads urine protein and glucose test strips
-next to a printed colour card, with experimental eyelid and fingernail colour
-checks. Python and OpenCV run inside the browser, so after one visit it is meant
-to work with no internet and the photo stays on the phone.
+A trial copy of a phone web page: a few questions, then a urine test strip, a
+lower eyelid and a fingernail, each photographed next to a printed 3-in-1 colour
+card, ending in one result. Python and OpenCV run inside the browser, so after
+one visit it is meant to work with no internet and the photos stay on the phone.
 
 **Screening only. Not a medical device and not a diagnosis.**
 
-Test setup: the colours are not calibrated, the strip chart is for printed mock
-strips, the eyelid and nail cut-offs are made up for illustration, and the
+Test setup: colours and cut-offs are set for the printed MOCK card, strips and
+colour swatches. The eyelid, sclera and nail checks are experimental. The
 translations are not yet checked by native speakers.

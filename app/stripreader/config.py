@@ -5,6 +5,7 @@ from pathlib import Path
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 LAYOUT_PATH = CONFIG_DIR / "card_layout.json"
 CHART_PATH = CONFIG_DIR / "strip_chart.json"
+TISSUE_PATH = CONFIG_DIR / "tissue.json"
 
 
 def load_layout(path=LAYOUT_PATH):
@@ -12,6 +13,10 @@ def load_layout(path=LAYOUT_PATH):
 
 
 def load_chart(path=CHART_PATH):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def load_tissue(path=TISSUE_PATH):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
@@ -39,5 +44,6 @@ def warnings(layout, chart):
     if missing:
         notes.append(f"Not calibrated yet: {' and '.join(missing)}.")
     if chart.get("mock"):
-        notes.append("The strip chart is for printed MOCK strips, not real test strips.")
+        notes.append("Colours and cut-offs are set for the printed MOCK card, strips and swatches, "
+                     "not real tests.")
     return notes

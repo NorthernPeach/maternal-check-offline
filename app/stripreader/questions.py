@@ -11,7 +11,7 @@ WARNING_SIGNS = [
     ("swelling", "Sudden swelling of the face or hands"),
     ("fainting", "Fainting, chest pain, or breathless at rest"),
 ]
-# These only change the eyelid (anaemia) check.
+# Anaemia signs: they raise the advice to a blood test.
 ANAEMIA_SIGNS = [
     ("tired", "Unusually tired or weak"),
     ("dizzy", "Often dizzy"),
@@ -53,37 +53,78 @@ def urgent_from_answers(answers):
     return bool(warnings_reported(answers)) or bool(reading and reading[2] == "severe")
 
 
-def combine(check, advice, answers, protein_found=False):
-    """Photo advice plus answers -> (advice, reasons).
+def found_in_urine(levels):
+    """Which kinds of finding the strip shows. levels: {pad: level read}."""
+    def shows(pad, *normal):
+        return levels.get(pad) not in (None, "unsure", "negative", *normal)
+    kinds = []
+    if shows("pro"):
+        kinds.append("protein")
+    if shows("glu"):
+        kinds.append("glucose")
+    if shows("ket", "trace"):
+        kinds.append("ketones")
+    if shows("leu") or shows("nit"):
+        kinds.append("infection")
+    if shows("uro", "normal") or shows("blo") or shows("bil"):
+        kinds.append("pigments")
+    return kinds
 
-    check: 'strip', 'eyelid' or 'nail'. protein_found: the strip showed any protein.
-    A reason is (key, fields), turned into words by the app in the chosen language.
+
+def conclude(answers, strip=None, eyelid=None, sclera=None, nail=None):
+    """One result from the answers and the three checks -> (advice, reasons).
+
+    strip: (advice, {pad: level}); eyelid: "normal"/"pale"/"very_pale";
+    sclera: "white"/"yellow" (optional); nail: "pale"/"unsure". None = not done.
+    A reason is (key, fields) for the app to word. The most serious come first.
     """
-    reasons = []
+    found = []  # (advice, key, fields)
+
     keys = warning_keys(answers)
     if keys:
-        advice = pipeline.worst(advice, "urgent")
-        reasons.append(("why_warning", {"signs": keys}))
+        found.append(("urgent", "why_warning", {"signs": keys}))
+
+    kinds = []
+    if strip:
+        advice, levels = strip
+        kinds = found_in_urine(levels)
+        for kind in kinds:
+            # The strip's own advice is the worst of its pads, so it goes with the findings.
+            found.append((advice if advice != "unsure" else "lab", "why_" + kind, {}))
+        if not kinds and advice != "normal":
+            found.append(("unsure", "why_unsure", {}))
+
     reading = blood_pressure(answers)
     if reading and reading[2] != "invalid":
         top, bottom, level = reading
         shown = {"sys": top, "dia": bottom}
         if level == "severe":
-            advice = pipeline.worst(advice, "urgent")
-            reasons.append(("why_bp_severe", shown))
-        elif level == "high" and check == "strip":
-            if protein_found:
-                advice = pipeline.worst(advice, "urgent")
-                reasons.append(("why_bp_protein", shown))
-            else:
-                advice = pipeline.worst(advice, "lab")
-            reasons.append(("why_bp_high", shown))
-    if check == "eyelid":
-        if answers.get("pregnant"):
-            advice = pipeline.worst(advice, "lab")
-            reasons.append(("why_pregnant", {}))
-        symptoms = [key for key, _ in ANAEMIA_SIGNS if answers.get(key)]
-        if symptoms:
-            advice = pipeline.worst(advice, "lab")
-            reasons.append(("why_symptoms", {"signs": symptoms}))
-    return advice, reasons
+            found.append(("urgent", "why_bp_severe", shown))
+        elif level == "high":
+            if "protein" in kinds:
+                found.append(("urgent", "why_bp_protein", {}))
+            found.append(("lab", "why_bp_high", shown))
+
+    if eyelid == "very_pale":
+        found.append(("urgent", "eye_very_pale", {}))
+    elif eyelid == "pale":
+        found.append(("lab", "eye_pale", {}))
+    if sclera == "yellow":
+        found.append(("urgent", "eye_yellow", {}))
+    if nail == "pale":
+        found.append(("lab", "why_nail", {}))
+
+    if answers.get("pregnant"):
+        found.append(("lab", "why_pregnant", {}))
+    symptoms = [key for key, _ in ANAEMIA_SIGNS if answers.get(key)]
+    if symptoms:
+        found.append(("lab", "why_symptoms", {"signs": symptoms}))
+
+    total = pipeline.worst("normal", *(advice for advice, _, _ in found))
+    if strip is None or eyelid is None or nail is None:
+        # Something was not looked at, so this can never come out as "normal".
+        total = pipeline.worst(total, "unsure")
+        found.append(("unsure", "why_incomplete", {}))
+    found.sort(key=lambda item: -pipeline.SEVERITY.index(item[0]))
+    reasons = [(key, fields) for _, key, fields in found]
+    return total, reasons or [("why_clear", {})]
